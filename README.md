@@ -24,14 +24,24 @@ suite.
     and the peak negative energy density, plus a heatmap of the energy
     density around the bubble.
   - Live ship clock, Earth clock, distance flown, speed and gamma while the
-    jump plays out.
+    jump plays out. Rocket flights also show the forward, aft and transverse
+    Doppler factors and the aberrated angle of a star that sits 90° off the
+    heading in the rest frame.
   - A seeded hyperspace starfield drawn on a Canvas 2D context, with
     speed-dependent streaks and relativistic aberration that bunches stars
     toward the heading. With `prefers-reduced-motion`, the streaks stay short
     and slow and the aberration effect is turned off.
+- **Mission planner.** Open **Mission planner** in the cockpit to chain an
+  itinerary across the nearest stars. Click a star on the north-polar chart
+  or add it from the list, optionally close a round trip, and compare a
+  flip-and-burn rocket with an Alcubierre cruise on the same path. A round
+  trip reports the twin-paradox age gap on reunion (zero for warp, because
+  ship time equals Earth time inside the bubble). **Fly Route** plays the
+  itinerary with the current drive settings. **Use shortest route** fills
+  the Dijkstra path between the first and last stops.
 - **Route planner (`src/nav/`).** Dijkstra shortest total distance over the
   Sun plus the 19 catalog stars, with a cap on the length of any single
-  jump.
+  jump. User-built itineraries live in `src/nav/itinerary.js`.
 - **CLI (`bin/hyperspace.js`).** List the catalog, plan routes and print
   relativistic trip times from a terminal.
 - **HUD formatting (`src/render/format.js`).** Locale-independent formatting

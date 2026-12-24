@@ -11,6 +11,7 @@ import {
   BUBBLE_RADIUS_M, BUBBLE_SIGMA_PER_M, IDLE_SPEED, MAX_SPEED, REDUCED_MAX_SPEED,
   routeBodies, peakEnergyDensity, computeTrip, jumpEnvelope, shipStateAt, jumpIntensity,
   starfieldSpeed, aberrateParticle, heatmapColor, gridToRgba, animationDurationS, tripSummary,
+  computeItinerary, compareItinerary, twinParadox, opticsSummary, missionSummary,
   mount,
 } from '../src/app.js';
 
@@ -438,4 +439,74 @@ test('tripSummary: HUD rows use the format helpers', () => {
   assert.equal(warp['Bubble speed'], '2.998e9 m/s (10.00 c)');
   assert.match(warp['Peak energy density'], /^-\d\.\d{3}e\d+ J\/m³$/);
   assert.throws(() => tripSummary(null), TypeError);
+});
+
+test('computeItinerary: default waypoints match the Sun to Proxima computeTrip', () => {
+  const itinerary = computeItinerary();
+  const trip = computeTrip();
+  assert.deepEqual(itinerary.route.path, trip.route.path);
+  near(itinerary.properTimeS, trip.properTimeS, 1e-12, 'tau');
+  near(itinerary.coordinateTimeS, trip.coordinateTimeS, 1e-12, 't');
+  assert.equal(itinerary.twin.roundTrip, false);
+  assert.ok(itinerary.twin.ageDifferenceS > 0);
+});
+
+test('computeItinerary round trip: Proxima reunion doubles times and ages the traveler less', () => {
+  const oneWay = computeItinerary({ waypoints: ['Sun', 'Proxima Centauri'] });
+  const round = computeItinerary({ waypoints: ['Sun', 'Proxima Centauri'], roundTrip: true });
+  assert.deepEqual(round.route.path, ['Sun', 'Proxima Centauri', 'Sun']);
+  near(round.properTimeS, 2 * oneWay.properTimeS, 1e-12, 'tau');
+  near(round.coordinateTimeS, 2 * oneWay.coordinateTimeS, 1e-12, 't');
+  const twin = twinParadox(round);
+  assert.equal(twin.roundTrip, true);
+  assert.equal(twin.younger, 'traveler');
+  near(twin.ageDifferenceS, round.coordinateTimeS - round.properTimeS, 1e-12, 'gap');
+  assert.ok(twin.ageDifferenceS > 4 * JULIAN_YEAR_S, 'about 4.66 yr younger');
+});
+
+test('computeItinerary warp round trip: ship time equals Earth time, no age gap', () => {
+  const trip = computeItinerary({
+    waypoints: ['Sun', 'Proxima Centauri'], roundTrip: true, mode: 'warp', warpC: 10,
+  });
+  assert.equal(trip.properTimeS, trip.coordinateTimeS);
+  const twin = twinParadox(trip);
+  assert.equal(twin.ageDifferenceS, 0);
+  assert.equal(twin.younger, 'neither');
+});
+
+test('compareItinerary flies the same path on both drives', () => {
+  const comparison = compareItinerary({
+    waypoints: ['Sun', "Barnard's Star", 'Sirius A'],
+    roundTrip: true,
+    accelG: 1,
+    warpC: 10,
+  });
+  assert.deepEqual(comparison.rocket.route.path, comparison.warp.route.path);
+  assert.equal(comparison.route.path.at(-1), 'Sun');
+  assert.ok(comparison.rocket.properTimeS < comparison.rocket.coordinateTimeS);
+  assert.equal(comparison.warp.properTimeS, comparison.warp.coordinateTimeS);
+});
+
+test('opticsSummary: rest and 0.6 c, warp speeds treated as rest-in-bubble', () => {
+  const rest = Object.fromEntries(opticsSummary(0));
+  assert.equal(rest['Forward Doppler D'], (1).toPrecision(4));
+  assert.equal(rest['90° star appears at'], '90.0°');
+  const cruise = Object.fromEntries(opticsSummary(0.6));
+  assert.equal(cruise['Forward Doppler D'], Math.sqrt(1.6 / 0.4).toPrecision(4));
+  const warp = Object.fromEntries(opticsSummary(10));
+  assert.equal(warp['Forward Doppler D'], rest['Forward Doppler D']);
+});
+
+test('missionSummary: comparison rows and twin-paradox wording', () => {
+  const oneWay = missionSummary(compareItinerary());
+  const labels = oneWay.map(([label]) => label);
+  assert.ok(labels.includes('Rocket ship time'));
+  assert.ok(labels.includes('Warp time (ship = Earth)'));
+  assert.ok(labels.includes('Earth ahead on arrival (rocket)'));
+  const round = Object.fromEntries(missionSummary(compareItinerary({ roundTrip: true })));
+  assert.match(round['Twin paradox (rocket)'], /^Traveler younger by /);
+  assert.equal(round['Twin paradox (warp)'], 'No age gap: ship time equals Earth time');
+  assert.throws(() => missionSummary(null), TypeError);
+  assert.throws(() => computeItinerary({ waypoints: [] }), RangeError);
+  assert.throws(() => twinParadox(null), TypeError);
 });

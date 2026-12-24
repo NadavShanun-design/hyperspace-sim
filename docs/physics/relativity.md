@@ -78,6 +78,25 @@ with the Doppler blueshift this produces the forward "starbow" bunching at high
 speed. A star at 90 degrees moves to 60 degrees at 0.5c. Applying
 `aberrationAngle(-beta, ...)` undoes the transformation.
 
+## HUD optical readout
+
+`src/physics/optics.js` packages the Doppler and aberration results the
+cockpit shows while a rocket is under way:
+
+- `headOnDoppler = D(beta, 0) = sqrt((1 + beta) / (1 - beta))` (blueshift).
+- `aftDoppler = D(beta, pi) = sqrt((1 - beta) / (1 + beta))` (redshift).
+- `transverseDoppler = D(beta, pi/2) = 1 / gamma`.
+- `aberration90Rad = aberrationAngle(beta, pi/2)`: a star 90° off the heading
+  in the rest frame. At 0.5 c it appears at 60°.
+
+A warp cruise uses `beta = 0`: the ship is at rest inside the bubble, so
+every Doppler factor is 1 and there is no aberration.
+
+The twin-paradox age gap reported by the mission planner is Earth coordinate
+time minus ship proper time after a round trip that returns to the origin.
+For a 1 g flip-and-burn to Proxima Centauri and back, that gap is about
+4.66 years.
+
 ## Sources
 
 Standard results of special relativity, for example Rindler, *Relativity:

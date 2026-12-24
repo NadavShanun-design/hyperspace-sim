@@ -11,6 +11,7 @@ redefined elsewhere.
 | [Special relativity toolkit](relativity.md) | `src/physics/relativity.js` | Lorentz factor, rapidity, velocity addition, time dilation, length contraction, Doppler factor, aberration of starlight | Dimensionless `beta = v / c`; angles in radians |
 | [Relativistic rocket](rocket.md) | `src/physics/rocket.js` | Constant proper acceleration (hyperbolic motion), flip-and-burn and coast trips, photon-rocket mass ratio | SI (m, s, m/s^2); speeds as fractions of c |
 | [Alcubierre warp metric](alcubierre.md) | `src/physics/alcubierre.js` | Shape function and its derivative, Eulerian energy density and grid sampling, warp trip time | SI (m, s, m/s, J/m^3) |
+| Relativistic optics (HUD) | `src/physics/optics.js` | Forward, aft and transverse Doppler factors, aberration of a rest-frame 90° star | Dimensionless `beta`; Doppler as `f_obs / f_em` |
 
 ## Reading order
 

@@ -67,6 +67,7 @@
         </div>
 
         <button id="engage" type="submit" class="engage">Engage</button>
+        <button id="open-mission" type="button" class="ghost">Mission planner</button>
       </form>
 
       <figure id="heatmap-figure" class="heatmap" hidden>
@@ -83,6 +84,45 @@
       <dl id="stats" class="readout"></dl>
       <ol id="legs" class="legs"></ol>
       <p id="warp-note" class="note" hidden>Warp mode is speculative physics: the Alcubierre metric needs negative energy (exotic matter).</p>
+    </section>
+
+    <section class="panel mission" id="mission-panel" aria-labelledby="mission-title" hidden>
+      <div class="mission-head">
+        <h2 id="mission-title">Mission planner</h2>
+        <button id="close-mission" type="button" class="ghost compact">Close</button>
+      </div>
+      <p class="tagline">Chain stars, compare rocket vs warp, and read the twin-paradox clocks.</p>
+
+      <canvas id="star-chart" class="star-chart" width="320" height="220"
+        role="img" aria-label="Chart of the Sun and the nearest stars. Click a star to add it to the itinerary."></canvas>
+      <p class="note">Looking down from the north celestial pole. Click a star to add it as the next stop.</p>
+
+      <ol id="waypoints" class="waypoints"></ol>
+      <div class="row two">
+        <div class="field">
+          <label for="waypoint-add">Add stop</label>
+          <select id="waypoint-add"></select>
+        </div>
+        <div class="field mission-actions">
+          <label class="sr-only" for="add-waypoint">Add selected stop</label>
+          <button id="add-waypoint" type="button" class="ghost">Add stop</button>
+        </div>
+      </div>
+
+      <label class="mode">
+        <input id="round-trip" type="checkbox">
+        <span>Round trip (twin paradox)</span>
+      </label>
+
+      <div class="mission-buttons">
+        <button id="fill-shortest" type="button" class="ghost">Use shortest route</button>
+        <button id="undo-waypoint" type="button" class="ghost">Undo stop</button>
+        <button id="clear-waypoints" type="button" class="ghost">Reset</button>
+      </div>
+
+      <dl id="mission-compare" class="readout"></dl>
+      <p id="mission-status" class="status" role="status">Add at least two stops, or keep the default Sun to Proxima Centauri.</p>
+      <button id="fly-route" type="button" class="engage">Fly Route</button>
     </section>
   </main>
 

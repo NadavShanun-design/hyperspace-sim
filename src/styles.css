@@ -196,6 +196,39 @@ output {
   transform: translateY(1px);
 }
 
+.ghost {
+  font: inherit;
+  font-size: 0.85rem;
+  color: var(--accent-strong);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+
+.ghost:hover {
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.ghost.compact {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -263,6 +296,71 @@ output {
   margin: 0;
 }
 
+.mission {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
+  padding-bottom: 12px;
+}
+
+.mission[hidden] {
+  display: none;
+}
+
+.mission-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.star-chart {
+  display: block;
+  width: 100%;
+  height: 156px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #050914;
+  cursor: crosshair;
+  margin: 8px 0 6px;
+}
+
+.waypoints {
+  margin: 8px 0;
+  padding-left: 1.2em;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+.waypoints:empty {
+  display: none;
+}
+
+.mission-actions {
+  align-content: end;
+}
+
+.mission-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.mission .engage {
+  width: 100%;
+  position: sticky;
+  bottom: 0;
+}
+
+.mission .mode {
+  margin-top: 4px;
+}
+
 @media (max-width: 760px) {
   html,
   body {
@@ -278,9 +376,17 @@ output {
   }
 
   .cockpit,
-  .hud {
+  .hud,
+  .mission {
     width: 100%;
     max-height: none;
+  }
+
+  .mission {
+    position: relative;
+    left: auto;
+    bottom: auto;
+    transform: none;
   }
 }
 
