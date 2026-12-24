@@ -7,8 +7,13 @@ import { C, G0, LIGHT_YEAR_M } from './physics/constants.js';
 import { aberrationAngle } from './physics/relativity.js';
 import { accelerationLeg, flipAndBurn, massRatio } from './physics/rocket.js';
 import { energyDensity, energyDensityGrid, warpTripTime } from './physics/alcubierre.js';
+import { opticalReadout, warpOpticalReadout } from './physics/optics.js';
 import { planRoute, SUN_NAME } from './nav/route.js';
+import { routeFromWaypoints } from './nav/itinerary.js';
 import { createStarfield, stepStarfield, drawStarfield } from './render/starfield.js';
+import {
+  chartBodies, projectChart, hitTestChart, drawStarChart,
+} from './render/starchart.js';
 import {
   formatDuration, formatDistance, formatBeta, formatGamma, formatEnergy, formatSpeed,
 } from './render/format.js';
@@ -263,6 +268,172 @@ export function computeTrip(options = {}) {
   const route = planRoute(from, to, maxJumpLy);
   if (route === null) return null;
   return mode === 'rocket' ? rocketTrip(route, accelG * G0) : warpTrip(route, warpC * C);
+}
+
+function requireDriveOptions(options) {
+  requireObject(options, 'options');
+  const {
+    mode = DEFAULT_MODE,
+    accelG = DEFAULT_ACCEL_G,
+    warpC = DEFAULT_WARP_C,
+    maxJumpLy = DEFAULT_MAX_JUMP_LY,
+  } = options;
+  if (typeof mode !== 'string') throw new TypeError('mode must be a string');
+  if (!MODES.includes(mode)) throw new RangeError(`mode must be 'rocket' or 'warp', got ${mode}`);
+  requirePositive(accelG, 'accelG');
+  requirePositive(warpC, 'warpC');
+  requirePositive(maxJumpLy, 'maxJumpLy');
+  return { mode, accelG, warpC, maxJumpLy };
+}
+
+/**
+ * Twin-paradox clocks for a completed trip. The age gap is Earth coordinate
+ * time minus ship proper time: after a reunion the stay-at-home twin is older
+ * by that amount. Warp trips have a zero gap because ship time equals Earth
+ * time inside the bubble.
+ * @param {object} trip Result of computeTrip or computeItinerary.
+ * @returns {{shipTimeS: number, earthTimeS: number, ageDifferenceS: number,
+ *   roundTrip: boolean, younger: 'traveler'|'neither'}}
+ * @throws {TypeError} If trip is malformed.
+ */
+export function twinParadox(trip) {
+  requireTrip(trip);
+  const shipTimeS = trip.properTimeS;
+  const earthTimeS = trip.coordinateTimeS;
+  const ageDifferenceS = Math.max(0, earthTimeS - shipTimeS);
+  const path = trip.route.path;
+  const roundTrip = path.length >= 2 && path[0] === path[path.length - 1];
+  return {
+    shipTimeS,
+    earthTimeS,
+    ageDifferenceS,
+    roundTrip,
+    younger: ageDifferenceS > 0 ? 'traveler' : 'neither',
+  };
+}
+
+/**
+ * Fly a user-built itinerary (not the Dijkstra shortest path). Consecutive
+ * duplicate waypoints are collapsed; `roundTrip: true` retraces the outbound
+ * path back to the origin so the twin paradox can be read on reunion.
+ * Legs longer than maxJumpLy are still flown: they are listed on
+ * `trip.route.overLimitLegs` so the cockpit can warn.
+ *
+ * @param {object} [options]
+ * @param {string[]} [options.waypoints] Ordered body names. Defaults to
+ *   [from, to] using DEFAULT_FROM / DEFAULT_TO.
+ * @param {string} [options.from='Sun'] Used when waypoints is omitted.
+ * @param {string} [options.to='Proxima Centauri'] Used when waypoints is omitted.
+ * @param {boolean} [options.roundTrip=false]
+ * @param {'rocket'|'warp'} [options.mode='rocket']
+ * @param {number} [options.accelG=1]
+ * @param {number} [options.warpC=10]
+ * @param {number} [options.maxJumpLy=10]
+ * @returns {object} Same shape as computeTrip, with route from routeFromWaypoints.
+ */
+export function computeItinerary(options = {}) {
+  requireObject(options, 'options');
+  const drive = requireDriveOptions(options);
+  const {
+    waypoints,
+    from = DEFAULT_FROM,
+    to = DEFAULT_TO,
+    roundTrip = false,
+  } = options;
+  if (typeof roundTrip !== 'boolean') {
+    throw new TypeError(`roundTrip must be a boolean, got ${typeof roundTrip}`);
+  }
+  const stops = waypoints === undefined ? [from, to] : waypoints;
+  const route = routeFromWaypoints(stops, { roundTrip, maxJumpLy: drive.maxJumpLy });
+  const trip = drive.mode === 'rocket'
+    ? rocketTrip(route, drive.accelG * G0)
+    : warpTrip(route, drive.warpC * C);
+  trip.twin = twinParadox(trip);
+  return trip;
+}
+
+/**
+ * Rocket and warp trips over the same itinerary, plus both twin-paradox
+ * clocks, so the mission computer can compare the two drives side by side.
+ * @param {object} [options] Same fields as computeItinerary, ignoring mode.
+ * @returns {{route: object, rocket: object, warp: object}}
+ */
+export function compareItinerary(options = {}) {
+  requireObject(options, 'options');
+  const rocket = computeItinerary({ ...options, mode: 'rocket' });
+  const warp = computeItinerary({ ...options, mode: 'warp' });
+  return { route: rocket.route, rocket, warp };
+}
+
+function formatDoppler(factor) {
+  requireFinite(factor, 'doppler');
+  if (factor <= 0) throw new RangeError(`doppler must be > 0, got ${factor}`);
+  return factor.toPrecision(4);
+}
+
+function formatAngleDeg(rad) {
+  requireFinite(rad, 'angle');
+  return `${(rad * 180 / Math.PI).toFixed(1)}°`;
+}
+
+/**
+ * HUD rows for relativistic Doppler and aberration at a ship speed.
+ * Warp cruises use beta = 0: the ship is at rest inside the bubble.
+ * @param {number} beta Ship speed as a fraction of c, in [0, 1). Warp speeds
+ *   at or above c are treated as rest-in-bubble (beta 0).
+ * @returns {Array<[string, string]>}
+ */
+export function opticsSummary(beta) {
+  requireFinite(beta, 'beta');
+  const view = beta >= 1 || beta < 0 ? warpOpticalReadout() : opticalReadout(Math.min(beta, 1 - Number.EPSILON));
+  return [
+    ['Forward Doppler D', formatDoppler(view.headOnDoppler)],
+    ['Aft Doppler D', formatDoppler(view.aftDoppler)],
+    ['Transverse D', formatDoppler(view.transverseDoppler)],
+    ['90° star appears at', formatAngleDeg(view.aberration90Rad)],
+  ];
+}
+
+/**
+ * Side-by-side mission-computer rows: itinerary, both drives, twin paradox.
+ * @param {{route: object, rocket: object, warp: object}} comparison Result of compareItinerary.
+ * @returns {Array<[string, string]>}
+ */
+export function missionSummary(comparison) {
+  requireObject(comparison, 'comparison');
+  requireTrip(comparison.rocket);
+  requireTrip(comparison.warp);
+  const { route, rocket, warp } = comparison;
+  const rocketTwin = rocket.twin ?? twinParadox(rocket);
+  const warpTwin = warp.twin ?? twinParadox(warp);
+  const rows = [
+    ['Itinerary', route.path.join(' → ')],
+    ['Distance', formatDistance(rocket.distanceM)],
+    ['Rocket ship time', formatDuration(rocket.properTimeS)],
+    ['Rocket Earth time', formatDuration(rocket.coordinateTimeS)],
+    ['Rocket peak γ', formatGamma(rocket.peakGamma)],
+    ['Warp time (ship = Earth)', formatDuration(warp.tripTimeS)],
+    ['Warp bubble speed', formatSpeed(warp.vsMs)],
+  ];
+  if (rocketTwin.roundTrip) {
+    rows.push(
+      ['Twin paradox (rocket)', rocketTwin.younger === 'traveler'
+        ? `Traveler younger by ${formatDuration(rocketTwin.ageDifferenceS)}`
+        : 'No age gap on reunion'],
+      ['Twin paradox (warp)', warpTwin.younger === 'traveler'
+        ? `Traveler younger by ${formatDuration(warpTwin.ageDifferenceS)}`
+        : 'No age gap: ship time equals Earth time'],
+    );
+  } else {
+    rows.push(
+      ['Earth ahead on arrival (rocket)', formatDuration(rocketTwin.ageDifferenceS)],
+      ['Earth ahead on arrival (warp)', formatDuration(warpTwin.ageDifferenceS)],
+    );
+  }
+  if (route.overLimitLegs && route.overLimitLegs.length > 0) {
+    rows.push(['Long jumps', `${route.overLimitLegs.length} leg(s) exceed the jump cap`]);
+  }
+  return rows;
 }
 
 function requireTrip(trip) {
@@ -618,8 +789,23 @@ export function mount(doc, win) {
   const warpNote = byId(doc, 'warp-note');
   const heatCaption = byId(doc, 'heatmap-caption');
   const heatCtx = heat.getContext('2d');
+  const missionPanel = byId(doc, 'mission-panel');
+  const openMission = byId(doc, 'open-mission');
+  const closeMission = byId(doc, 'close-mission');
+  const starChart = byId(doc, 'star-chart');
+  const starChartCtx = starChart.getContext('2d');
+  const waypointsList = byId(doc, 'waypoints');
+  const waypointAdd = byId(doc, 'waypoint-add');
+  const addWaypointBtn = byId(doc, 'add-waypoint');
+  const roundTripBox = byId(doc, 'round-trip');
+  const fillShortestBtn = byId(doc, 'fill-shortest');
+  const undoWaypointBtn = byId(doc, 'undo-waypoint');
+  const clearWaypointsBtn = byId(doc, 'clear-waypoints');
+  const missionCompare = byId(doc, 'mission-compare');
+  const missionStatus = byId(doc, 'mission-status');
+  const flyRouteBtn = byId(doc, 'fly-route');
 
-  for (const sel of [fromSel, toSel]) {
+  for (const sel of [fromSel, toSel, waypointAdd]) {
     for (const name of routeBodies()) {
       const opt = doc.createElement('option');
       opt.value = name;
@@ -638,12 +824,24 @@ export function mount(doc, win) {
   motionQuery.addEventListener('change', (e) => { reducedMotion = e.matches; });
 
   const field = createStarfield({ count: 900, seed: 7 });
+  const chart = chartBodies();
   let view = { width: 1, height: 1 };
   let jump = null;
   let lastFrame = null;
   let lastLive = 0;
+  let itinerary = [DEFAULT_FROM, DEFAULT_TO];
+  let chartProjected = [];
 
   const mode = () => form.elements.mode.value;
+
+  function driveOptions() {
+    return {
+      mode: mode(),
+      accelG: Number(accel.value),
+      warpC: Number(warp.value),
+      maxJumpLy: Number(maxJump.value),
+    };
+  }
 
   function resize() {
     const dpr = Math.max(1, win.devicePixelRatio || 1);
@@ -654,6 +852,83 @@ export function mount(doc, win) {
     skyCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     view = { width, height };
     drawHeatmap();
+    drawChart();
+  }
+
+  function flownPath() {
+    try {
+      return routeFromWaypoints(itinerary, {
+        roundTrip: roundTripBox.checked,
+        maxJumpLy: Number(maxJump.value),
+      }).path;
+    } catch {
+      return itinerary.slice();
+    }
+  }
+
+  function drawChart() {
+    if (missionPanel.hidden) return;
+    const dpr = Math.max(1, win.devicePixelRatio || 1);
+    const cssW = starChart.clientWidth || 320;
+    const cssH = starChart.clientHeight || 220;
+    starChart.width = Math.round(cssW * dpr);
+    starChart.height = Math.round(cssH * dpr);
+    starChartCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    chartProjected = projectChart(chart, cssW, cssH, 18);
+    drawStarChart(starChartCtx, {
+      width: cssW,
+      height: cssH,
+      projected: chartProjected,
+      path: flownPath(),
+    });
+  }
+
+  function renderWaypoints() {
+    waypointsList.replaceChildren();
+    for (const name of flownPath()) {
+      const li = doc.createElement('li');
+      li.textContent = name;
+      waypointsList.append(li);
+    }
+  }
+
+  function refreshMission() {
+    renderWaypoints();
+    drawChart();
+    try {
+      const comparison = compareItinerary({
+        waypoints: itinerary,
+        roundTrip: roundTripBox.checked,
+        ...driveOptions(),
+      });
+      fillRows(doc, missionCompare, missionSummary(comparison));
+      const hops = comparison.route.legs.length;
+      const hopLabel = hops === 1 ? '1 jump' : `${hops} jumps`;
+      const warn = comparison.route.overLimitLegs.length > 0
+        ? ` ${comparison.route.overLimitLegs.length} leg(s) exceed the ${Number(maxJump.value).toFixed(1)} ly jump cap.`
+        : '';
+      missionStatus.textContent = hops === 0
+        ? 'Stay at the origin: add another star to plot a mission.'
+        : `Ready: ${comparison.route.path[0]} to ${comparison.route.path.at(-1)}, ${hopLabel}.${warn}`;
+    } catch (err) {
+      missionCompare.replaceChildren();
+      missionStatus.textContent = `Cannot plot this mission: ${err.message}`;
+    }
+  }
+
+  function addStop(name) {
+    if (itinerary[itinerary.length - 1] === name) {
+      refreshMission();
+      return;
+    }
+    itinerary = [...itinerary, name];
+    waypointAdd.value = name;
+    refreshMission();
+  }
+
+  function setMissionOpen(open) {
+    missionPanel.hidden = !open;
+    if (open) refreshMission();
   }
 
   function drawHeatmap() {
@@ -687,6 +962,7 @@ export function mount(doc, win) {
     heatFigure.hidden = !isWarp;
     warpNote.hidden = !isWarp;
     drawHeatmap();
+    if (!missionPanel.hidden) refreshMission();
   }
 
   function showStats(trip) {
@@ -708,10 +984,14 @@ export function mount(doc, win) {
       ['Flown', formatDistance(ship.distanceM)],
     ];
     if (trip.mode === 'rocket') {
-      rows.push(['Speed', `${formatBeta(Math.min(ship.speedC, 1 - Number.EPSILON))} c`]);
-      rows.push(['γ', formatGamma(ship.gamma)]);
+      const raw = ship.speedC < 1e-12 ? 0 : ship.speedC;
+      const beta = Math.min(raw, 1 - Number.EPSILON);
+      rows.push(['Speed', `${formatBeta(beta)} c`]);
+      rows.push(['γ', formatGamma(beta === 0 ? 1 : ship.gamma)]);
+      rows.push(...opticsSummary(beta));
     } else {
       rows.push(['Bubble speed', formatSpeed(ship.speedC * C)]);
+      rows.push(...opticsSummary(0));
     }
     fillRows(doc, live, rows);
   }
@@ -720,9 +1000,31 @@ export function mount(doc, win) {
     const dest = trip.route.path[trip.route.path.length - 1];
     const star = findStar(dest);
     const detail = star ? ` (${star.spectral_type}, ${star.constellation})` : '';
-    status.textContent = `Dropped out at ${dest}${detail}.`;
+    const twin = trip.twin ?? twinParadox(trip);
+    if (twin.roundTrip) {
+      status.textContent = twin.younger === 'traveler'
+        ? `Reunited at ${dest}${detail}. Traveler is younger by ${formatDuration(twin.ageDifferenceS)}.`
+        : `Reunited at ${dest}${detail}. Ship clocks match Earth clocks.`;
+    } else {
+      status.textContent = `Dropped out at ${dest}${detail}.`;
+    }
     showLive(trip, shipStateAt(trip, 1));
     jump = null;
+  }
+
+  function startTrip(trip, engagedLabel) {
+    showStats(trip);
+    const durationS = animationDurationS(trip.legs.length, reducedMotion);
+    if (durationS === 0) {
+      status.textContent = `Already at ${trip.route.path[0]}.`;
+      showLive(trip, shipStateAt(trip, 1));
+      jump = null;
+      return;
+    }
+    const legs = trip.legs.length === 1 ? '1 jump' : `${trip.legs.length} jumps`;
+    status.textContent = `${engagedLabel}: ${trip.route.path[0]} to ` +
+      `${trip.route.path[trip.route.path.length - 1]}, ${legs}.`;
+    jump = { trip, durationS, elapsedS: 0 };
   }
 
   function engage(event) {
@@ -732,10 +1034,7 @@ export function mount(doc, win) {
       trip = computeTrip({
         from: fromSel.value,
         to: toSel.value,
-        mode: mode(),
-        accelG: Number(accel.value),
-        warpC: Number(warp.value),
-        maxJumpLy: Number(maxJump.value),
+        ...driveOptions(),
       });
     } catch (err) {
       jump = null;
@@ -752,18 +1051,26 @@ export function mount(doc, win) {
       legsList.replaceChildren();
       return;
     }
-    showStats(trip);
-    const durationS = animationDurationS(trip.legs.length, reducedMotion);
-    if (durationS === 0) {
-      status.textContent = `Already at ${trip.route.path[0]}.`;
-      showLive(trip, shipStateAt(trip, 1));
+    startTrip(trip, 'Engaged');
+  }
+
+  function flyRoute() {
+    let trip;
+    try {
+      trip = computeItinerary({
+        waypoints: itinerary,
+        roundTrip: roundTripBox.checked,
+        ...driveOptions(),
+      });
+    } catch (err) {
       jump = null;
+      missionStatus.textContent = `Cannot fly this mission: ${err.message}`;
+      status.textContent = `Cannot fly this mission: ${err.message}`;
       return;
     }
-    const legs = trip.legs.length === 1 ? '1 jump' : `${trip.legs.length} jumps`;
-    status.textContent = `Engaged: ${trip.route.path[0]} to ` +
-      `${trip.route.path[trip.route.path.length - 1]}, ${legs}.`;
-    jump = { trip, durationS, elapsedS: 0 };
+    fromSel.value = itinerary[0];
+    toSel.value = itinerary[itinerary.length - 1];
+    startTrip(trip, 'Flying route');
   }
 
   function frame(nowMs) {
@@ -803,6 +1110,41 @@ export function mount(doc, win) {
   form.addEventListener('input', syncControls);
   form.addEventListener('change', syncControls);
   win.addEventListener('resize', resize);
+  openMission.addEventListener('click', () => setMissionOpen(true));
+  closeMission.addEventListener('click', () => setMissionOpen(false));
+  addWaypointBtn.addEventListener('click', () => addStop(waypointAdd.value));
+  undoWaypointBtn.addEventListener('click', () => {
+    if (itinerary.length > 1) itinerary = itinerary.slice(0, -1);
+    refreshMission();
+  });
+  clearWaypointsBtn.addEventListener('click', () => {
+    itinerary = [fromSel.value, toSel.value];
+    roundTripBox.checked = false;
+    refreshMission();
+  });
+  fillShortestBtn.addEventListener('click', () => {
+    const from = itinerary[0] ?? fromSel.value;
+    const to = itinerary[itinerary.length - 1] ?? toSel.value;
+    const planned = planRoute(from, to, Number(maxJump.value));
+    if (planned === null) {
+      missionStatus.textContent =
+        `No route: ${to} is not reachable from ${from} ` +
+        `with jumps of at most ${Number(maxJump.value).toFixed(1)} ly.`;
+      return;
+    }
+    itinerary = planned.path.slice();
+    refreshMission();
+  });
+  roundTripBox.addEventListener('change', refreshMission);
+  flyRouteBtn.addEventListener('click', flyRoute);
+  starChart.addEventListener('click', (event) => {
+    const rect = starChart.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const hit = hitTestChart(chartProjected, x, y, 14);
+    if (hit) addStop(hit.name);
+  });
+  waypointAdd.value = DEFAULT_TO;
   syncControls();
   resize();
   win.requestAnimationFrame(frame);
